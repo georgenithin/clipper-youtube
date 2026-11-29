@@ -46,6 +46,13 @@ export interface ClipMetadata {
     youtube_url?: string;
     instagram_url?: string;
   };
+  audio_track?: {
+    track_id: string;
+    name: string;
+    volume: number;
+    start_offset_sec: number;
+    mute_original: boolean;
+  };
 }
 
 export interface Clip {
@@ -163,4 +170,12 @@ export interface PublishClipResult {
   ok: boolean;
   error?: string;
   platforms?: Record<string, PublishPlatformOutcome>;
+}
+
+export interface AudioTrack {
+  id: string;
+  name: string;
+  filename: string;
+  duration_sec: number;
+  size_bytes: number;
 }

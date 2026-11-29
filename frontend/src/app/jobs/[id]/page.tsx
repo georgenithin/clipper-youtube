@@ -25,6 +25,7 @@ import {
   retryJob,
 } from "@/lib/api";
 import type { Clip, Job, JobLogEntry, SSEEvent } from "@/lib/types";
+import { AudioMixerModal } from "@/components/AudioMixerModal";
 import { ClipCard } from "@/components/ClipCard";
 import { PublishModal } from "@/components/PublishModal";
 import { TrimRerenderModal } from "@/components/TrimRerenderModal";
@@ -59,6 +60,7 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
   const [zipBusy, setZipBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [rerenderTarget, setRerenderTarget] = useState<Clip | null>(null);
+  const [audioTarget, setAudioTarget] = useState<Clip | null>(null);
   const [publishTargets, setPublishTargets] = useState<Clip[]>([]);
   const [transferStats, setTransferStats] = useState<{
     speedBps: number;
@@ -401,6 +403,7 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
                 selected={selectedIds.has(clip.id)}
                 onToggleSelect={toggleSelect}
                 onOpenRerender={setRerenderTarget}
+                onOpenAudio={setAudioTarget}
                 onOpenPublish={(c) => setPublishTargets([c])}
                 onMetadataSaved={handleClipUpdated}
               />
@@ -456,6 +459,13 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
         clip={rerenderTarget}
         videoDuration={job.duration}
         onClose={() => setRerenderTarget(null)}
+        onUpdated={handleClipUpdated}
+      />
+
+      {/* Background Audio Mixer Modal */}
+      <AudioMixerModal
+        clip={audioTarget}
+        onClose={() => setAudioTarget(null)}
         onUpdated={handleClipUpdated}
       />
 

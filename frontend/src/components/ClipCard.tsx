@@ -26,6 +26,7 @@ interface ClipCardProps {
   selected: boolean;
   onToggleSelect: (clipId: string) => void;
   onOpenRerender: (clip: Clip) => void;
+  onOpenAudio: (clip: Clip) => void;
   onOpenPublish: (clip: Clip) => void;
   onMetadataSaved: (clip: Clip) => void;
 }
@@ -37,6 +38,7 @@ export function ClipCard({
   selected,
   onToggleSelect,
   onOpenRerender,
+  onOpenAudio,
   onOpenPublish,
   onMetadataSaved,
 }: ClipCardProps) {
@@ -196,6 +198,11 @@ export function ClipCard({
               {clip.standalone && (
                 <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                   Standalone
+                </span>
+              )}
+              {clip.metadata.audio_track?.name && (
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 truncate max-w-[140px]">
+                  ♪ {clip.metadata.audio_track.name}
                 </span>
               )}
               {clip.metadata.published?.youtube_url && (
@@ -419,15 +426,23 @@ export function ClipCard({
           <button
             type="button"
             onClick={() => onOpenRerender(clip)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.09] transition-colors"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.09] transition-colors"
           >
             <Sliders className="h-3.5 w-3.5 text-indigo-400" />
             Trim
           </button>
           <button
             type="button"
+            onClick={() => onOpenAudio(clip)}
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-400/25 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/20 transition-colors"
+          >
+            <Music className="h-3.5 w-3.5 text-amber-400" />
+            Audio
+          </button>
+          <button
+            type="button"
             onClick={() => onOpenPublish(clip)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/25 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/20 transition-colors"
+            className="inline-flex items-center gap-1 rounded-lg border border-rose-400/25 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/20 transition-colors"
           >
             <Send className="h-3.5 w-3.5 text-rose-400" />
             Post

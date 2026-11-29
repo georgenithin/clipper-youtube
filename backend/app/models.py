@@ -133,3 +133,10 @@ class PublishClipsRequest(BaseModel):
     privacy_status: str = PydField(default="private", pattern=r"^(private|unlisted|public)$")
     use_nocaptions: bool = False
     youtube_account_id: Optional[str] = None
+
+
+class ApplyClipAudioRequest(BaseModel):
+    track_id: str
+    music_volume: float = PydField(default=0.22, ge=0.05, le=1.5)
+    start_offset_sec: float = PydField(default=0.0, ge=0.0)
+    mute_original: bool = False

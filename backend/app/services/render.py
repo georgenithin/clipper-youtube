@@ -458,3 +458,68 @@ def render_clip(
         ass_path=ass_path,
         thumb_path=thumb_path,
     )
+
+
+def mix_background_audio_on_mp4(
+    mp4_path: Path,
+    music_path: Path,
+    music_volume: float = 0.22,
+    start_offset_sec: float = 0.0,
+    mute_original: bool = False,
+) -> None:
+    """Fast lossless-video (-c:v copy) background music mix onto an existing rendered MP4."""
+    ffmpeg = find_executable("ffmpeg")
+    if not ffmpeg:
+        raise RenderError("ffmpeg not found on PATH.")
+
+    tmp_out = mp4_path.with_suffix(".audiomix.tmp.mp4")
+    vol = max(0.05, min(1.5, float(music_volume)))
+    offset = max(0.0, float(start_offset_sec))
+
+    if mute_original:
+        fc = (
+            f"[1:a]volume={vol:.2f},loudnorm=I=-14:TP=-1.5:LRA=11[aout]"
+        )
+    else:
+        fc = (
+            f"[0:a]volume=1.0[orig];"
+            f"[1:a]volume={vol:.2f}[bg];"
+            f"[orig][bg]amix=inputs=2:duration=first:dropout_transition=2,"
+            f"loudnorm=I=-14:TP=-1.5:LRA=11[aout]"
+        )
+
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(mp4_path),
+        "-stream_loop",
+        "-1",
+        "-ss",
+        f"{offset:.2f}",
+        "-i",
+        str(music_path),
+        "-filter_complex",
+        fc,
+        "-map",
+        "0:v:0",
+        "-map",
+        "[aout]",
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-ar",
+        "48000",
+        "-shortest",
+        "-movflags",
+        "+faststart",
+        str(tmp_out),
+    ]
+    _run_ffmpeg(cmd, "background audio mix")
+    tmp_out.rename(mp4_path)

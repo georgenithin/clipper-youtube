@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from sqlmodel import select
 
 from app.config import (
+    AUDIO_LIBRARY_DIR,
     CAPTION_PRESETS,
     DATA_DIR,
     DOWNLOADS_DIR,
@@ -43,6 +44,7 @@ from app.db import (
     serialize_job,
 )
 from app.models import (
+    ApplyClipAudioRequest,
     CleanupRequest,
     Clip,
     CreateJobRequest,
@@ -68,7 +70,7 @@ from app.services.publish import (
     publish_to_youtube_shorts,
     save_instagram_config,
 )
-from app.services.render import RenderError, render_clip
+from app.services.render import RenderError, mix_background_audio_on_mp4, render_clip
 from app.services.storage import (
     create_signed_url,
     get_supabase_bucket,
@@ -1175,3 +1177,178 @@ def publish_clips(req: PublishClipsRequest, request: Request) -> dict[str, Any]:
             results.append(clip_res)
 
     return {"results": results}
+
+
+# --- Audio Library & Per-Clip Background Music Mixer ---
+
+AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
+
+
+def _audio_meta_path(track_id: str) -> Path:
+    return AUDIO_LIBRARY_DIR / f"{track_id}.json"
+
+
+def _find_audio_file(track_id: str) -> Optional[Path]:
+    for ext in AUDIO_EXTS:
+        p = AUDIO_LIBRARY_DIR / f"{track_id}{ext}"
+        if p.exists():
+            return p
+    return None
+
+
+@app.get("/api/audio")
+def list_audio_tracks() -> list[dict[str, Any]]:
+    ensure_data_dirs()
+    tracks: list[dict[str, Any]] = []
+    for meta_file in sorted(AUDIO_LIBRARY_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            info = json.loads(meta_file.read_text(encoding="utf-8"))
+            if _find_audio_file(info["id"]):
+                tracks.append(info)
+        except Exception:
+            continue
+    return tracks
+
+
+@app.post("/api/audio/upload")
+async def upload_audio_track(
+    file: UploadFile = File(...),
+    name: str = Form(""),
+) -> dict[str, Any]:
+    import subprocess
+    from app.services.checks import find_executable
+
+    ensure_data_dirs()
+    orig_name = file.filename or "track.mp3"
+    ext = Path(orig_name).suffix.lower()
+    if ext not in AUDIO_EXTS:
+        raise HTTPException(status_code=400, detail=f"Unsupported audio format ({ext}). Use MP3, WAV, M4A, AAC, or OGG.")
+
+    track_id = f"aud_{uuid.uuid4().hex[:10]}"
+    dest = AUDIO_LIBRARY_DIR / f"{track_id}{ext}"
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
+    dest.write_bytes(data)
+
+    duration = 0.0
+    ffprobe = find_executable("ffprobe")
+    if ffprobe:
+        res = subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(dest)],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        try:
+            duration = round(float(res.stdout.strip()), 1)
+        except ValueError:
+            duration = 0.0
+
+    if duration <= 0:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="File could not be read as valid audio.")
+
+    display_name = (name or "").strip() or Path(orig_name).stem
+    info = {
+        "id": track_id,
+        "name": display_name[:80],
+        "filename": dest.name,
+        "duration_sec": duration,
+        "size_bytes": len(data),
+    }
+    _audio_meta_path(track_id).write_text(json.dumps(info, indent=2), encoding="utf-8")
+    return info
+
+
+@app.get("/api/audio/{track_id}/stream")
+def stream_audio_track(track_id: str):
+    fpath = _find_audio_file(track_id)
+    if not fpath:
+        raise HTTPException(status_code=404, detail="Audio track not found")
+    return FileResponse(path=str(fpath))
+
+
+@app.delete("/api/audio/{track_id}")
+def delete_audio_track(track_id: str) -> dict[str, Any]:
+    fpath = _find_audio_file(track_id)
+    if fpath:
+        fpath.unlink(missing_ok=True)
+    _audio_meta_path(track_id).unlink(missing_ok=True)
+    return {"deleted": True, "id": track_id}
+
+
+@app.post("/api/clips/{clip_id}/audio")
+def apply_clip_audio(clip_id: str, req: ApplyClipAudioRequest) -> dict[str, Any]:
+    """Mix a library audio track onto a clip's MP4(s) using fast -c:v copy and sync to Supabase."""
+    music_path = _find_audio_file(req.track_id)
+    if not music_path:
+        raise HTTPException(status_code=404, detail="Selected audio track not found in library.")
+
+    track_info = {}
+    meta_file = _audio_meta_path(req.track_id)
+    if meta_file.exists():
+        track_info = json.loads(meta_file.read_text(encoding="utf-8"))
+
+    with get_session() as session:
+        clip = session.get(Clip, clip_id)
+        if not clip:
+            raise HTTPException(status_code=404, detail="Clip not found")
+        job_id = clip.job_id
+        clip_dir = Path(clip.clip_dir)
+        clip_dir.mkdir(parents=True, exist_ok=True)
+
+    # Ensure clip.mp4 (and clip_nocaptions.mp4 if present) are local; pull from Supabase if cleaned
+    downloaded_temp: list[Path] = []
+    for fname in ("clip.mp4", "clip_nocaptions.mp4"):
+        local_f = clip_dir / fname
+        if not local_f.exists() and is_supabase_enabled():
+            try:
+                with local_f.open("wb") as out:
+                    for chunk in iter_object_chunks(f"{job_id}/{clip_dir.name}/{fname}"):
+                        out.write(chunk)
+                downloaded_temp.append(local_f)
+            except Exception:
+                local_f.unlink(missing_ok=True)
+
+    if not (clip_dir / "clip.mp4").exists():
+        raise HTTPException(status_code=404, detail="Clip video not found locally or in Supabase Storage.")
+
+    try:
+        for fname in ("clip.mp4", "clip_nocaptions.mp4"):
+            target = clip_dir / fname
+            if target.exists():
+                mix_background_audio_on_mp4(
+                    mp4_path=target,
+                    music_path=music_path,
+                    music_volume=req.music_volume,
+                    start_offset_sec=req.start_offset_sec,
+                    mute_original=req.mute_original,
+                )
+    except RenderError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    if is_supabase_enabled():
+        upload_clip_directory(job_id, clip_dir)
+        if is_auto_clean_enabled():
+            for p in downloaded_temp:
+                p.unlink(missing_ok=True)
+
+    with get_session() as session:
+        clip = session.get(Clip, clip_id)
+        assert clip is not None
+        meta = json.loads(clip.metadata_json or "{}")
+        meta["audio_track"] = {
+            "track_id": req.track_id,
+            "name": track_info.get("name") or music_path.stem,
+            "volume": req.music_volume,
+            "start_offset_sec": req.start_offset_sec,
+            "mute_original": req.mute_original,
+        }
+        clip.metadata_json = json.dumps(meta, ensure_ascii=False)
+        clip.render_version += 1
+        clip.updated_at = utcnow()
+        session.add(clip)
+        session.commit()
+        session.refresh(clip)
+        return serialize_clip(clip)

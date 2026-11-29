@@ -27,6 +27,7 @@ DATA_DIR = _resolve_data_dir()
 DOWNLOADS_DIR = DATA_DIR / "downloads"
 WORK_DIR = DATA_DIR / "work"
 OUTPUTS_DIR = DATA_DIR / "outputs"
+AUDIO_LIBRARY_DIR = DATA_DIR / "audio_library"
 DB_PATH = DATA_DIR / "clipforge.db"
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
@@ -117,7 +118,7 @@ CAPTION_PRESETS: Dict[str, Dict[str, object]] = {
 
 def ensure_data_dirs() -> None:
     """Create local data directories if they do not exist."""
-    for d in (DATA_DIR, DOWNLOADS_DIR, WORK_DIR, OUTPUTS_DIR):
+    for d in (DATA_DIR, DOWNLOADS_DIR, WORK_DIR, OUTPUTS_DIR, AUDIO_LIBRARY_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
 

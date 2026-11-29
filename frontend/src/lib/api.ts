@@ -1,4 +1,5 @@
 import type {
+  AudioTrack,
   Clip,
   ClipMetadata,
   Job,
@@ -224,6 +225,55 @@ export function publishClips(payload: {
   youtube_account_id?: string;
 }): Promise<{ results: PublishClipResult[] }> {
   return apiFetch("/api/publish", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listAudioTracks(): Promise<AudioTrack[]> {
+  return apiFetch<AudioTrack[]>("/api/audio");
+}
+
+export async function uploadAudioTrack(file: File, name?: string): Promise<AudioTrack> {
+  const form = new FormData();
+  form.append("file", file);
+  if (name) form.append("name", name);
+  const res = await fetch(`${API_BASE}/api/audio/upload`, {
+    method: "POST",
+    headers: { "ngrok-skip-browser-warning": "true" },
+    body: form,
+  });
+  if (!res.ok) {
+    let msg = `Audio upload failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (body?.detail) msg = body.detail;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<AudioTrack>;
+}
+
+export function deleteAudioTrack(trackId: string): Promise<{ deleted: boolean }> {
+  return apiFetch(`/api/audio/${encodeURIComponent(trackId)}`, { method: "DELETE" });
+}
+
+export function audioStreamUrl(trackId: string): string {
+  return `${API_BASE}/api/audio/${encodeURIComponent(trackId)}/stream`;
+}
+
+export function applyClipAudio(
+  clipId: string,
+  payload: {
+    track_id: string;
+    music_volume: number;
+    start_offset_sec: number;
+    mute_original: boolean;
+  }
+): Promise<Clip> {
+  return apiFetch<Clip>(`/api/clips/${encodeURIComponent(clipId)}/audio`, {
     method: "POST",
     body: JSON.stringify(payload),
   });

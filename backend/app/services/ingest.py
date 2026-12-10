@@ -319,7 +319,11 @@ def ingest_video(
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         if res.returncode != 0 or not tmp_wav.exists():
             tmp_wav.unlink(missing_ok=True)
-            raise IngestError(f"ffmpeg failed to extract audio: {res.stderr.strip()}")
+            err_text = res.stderr.strip()
+            # If the cached MP4 is truncated/corrupt, remove it so Retry re-downloads cleanly
+            if "moov atom not found" in err_text.lower() or "invalid data" in err_text.lower():
+                video_path.unlink(missing_ok=True)
+            raise IngestError(f"ffmpeg failed to extract audio: {err_text}")
         tmp_wav.rename(audio_wav_path)
         if progress:
             progress("downloading", 20.0, "Audio extraction complete")

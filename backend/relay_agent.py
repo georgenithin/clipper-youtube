@@ -245,6 +245,7 @@ def process_relay_job(client: httpx.Client, api_url: str, headers: dict[str, str
                                 "chunk_index": str(idx),
                                 "total_chunks": str(total_chunks),
                                 "quality": f"{max_height}p",
+                                "offset_bytes": str(uploaded_so_far),
                                 "transferred_bytes": str(uploaded_so_far + len(chunk_bytes)),
                                 "total_bytes": str(total_bytes),
                             }
@@ -291,6 +292,7 @@ def process_relay_job(client: httpx.Client, api_url: str, headers: dict[str, str
                 data={
                     "info_json": json.dumps(slim_info),
                     "quality": f"{max_height}p",
+                    "expected_bytes": str(total_bytes),
                 },
                 timeout=30.0,
             )

@@ -433,13 +433,14 @@ async def relay_upload_chunk(
     chunk_index: int = Form(...),
     total_chunks: int = Form(...),
     quality: str = Form("1080p"),
+    offset_bytes: Optional[int] = Form(default=None),
     speed_bps: Optional[float] = Form(default=None),
     transferred_bytes: Optional[int] = Form(default=None),
     total_bytes: Optional[int] = Form(default=None),
     file: UploadFile = File(...),
     x_relay_secret: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    """Receive one 5 MB chunk of a relayed video (avoids proxy/timeout limits on large files)."""
+    """Receive one chunk of a relayed video at an exact byte offset (safe for retries)."""
     _check_relay_auth(x_relay_secret)
     with get_session() as session:
         job = session.get(Job, job_id)
@@ -452,11 +453,19 @@ async def relay_upload_chunk(
     video_dir.mkdir(parents=True, exist_ok=True)
     tmp_path = video_dir / f"video_{max_h}p.tmp.mp4"
 
-    mode = "wb" if chunk_index == 0 else "ab"
     data = await file.read()
     try:
-        with tmp_path.open(mode) as out:
-            out.write(data)
+        if chunk_index == 0 and not offset_bytes:
+            with tmp_path.open("wb") as out:
+                out.write(data)
+        elif offset_bytes is not None:
+            mode = "r+b" if tmp_path.exists() else "wb"
+            with tmp_path.open(mode) as out:
+                out.seek(offset_bytes)
+                out.write(data)
+        else:
+            with tmp_path.open("ab") as out:
+                out.write(data)
     except OSError as exc:
         raise HTTPException(status_code=507, detail=f"Failed to write chunk: {exc}") from exc
 
@@ -495,9 +504,10 @@ def relay_upload_complete(
     job_id: str,
     info_json: str = Form("{}"),
     quality: str = Form("1080p"),
+    expected_bytes: Optional[int] = Form(default=None),
     x_relay_secret: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    """Finalize a chunked relay upload and enqueue Oracle processing."""
+    """Finalize a chunked relay upload, verify size, and enqueue Oracle processing."""
     _check_relay_auth(x_relay_secret)
     with get_session() as session:
         job = session.get(Job, job_id)
@@ -511,6 +521,13 @@ def relay_upload_complete(
     final_path = video_dir / f"video_{max_h}p.mp4"
     if not tmp_path.exists():
         raise HTTPException(status_code=400, detail="No uploaded video chunks found on server.")
+    if expected_bytes is not None and tmp_path.stat().st_size != expected_bytes:
+        actual = tmp_path.stat().st_size
+        tmp_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail=f"Uploaded video size mismatch ({actual} vs expected {expected_bytes} bytes). Please retry.",
+        )
     tmp_path.rename(final_path)
 
     info: dict[str, Any] = {}

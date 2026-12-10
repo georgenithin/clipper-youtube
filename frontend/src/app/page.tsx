@@ -269,7 +269,7 @@ export default function HomePage() {
                   id="opt-count"
                   type="range"
                   min={1}
-                  max={10}
+                  max={25}
                   value={options.clip_count}
                   onChange={(e) => setOptions({ ...options, clip_count: Number(e.target.value) })}
                   className="w-full"

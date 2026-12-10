@@ -411,7 +411,7 @@ def score_candidates(
             )
             prelim.append((pre_score, w))
         prelim.sort(key=lambda x: x[0], reverse=True)
-        to_llm = [w for _, w in prelim[:36]]
+        to_llm = [w for _, w in prelim[:60]]
         llm_map = _batch_score_with_gemini(to_llm, video_title, channel, progress=progress)
     else:
         if progress:

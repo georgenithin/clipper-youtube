@@ -70,7 +70,7 @@ class AppSetting(SQLModel, table=True):
 
 
 class JobOptionsIn(BaseModel):
-    clip_count: int = PydField(default=5, ge=1, le=15)
+    clip_count: int = PydField(default=5, ge=1, le=25)
     min_clip_sec: float = PydField(default=20.0, ge=5.0, le=120.0)
     max_clip_sec: float = PydField(default=60.0, ge=10.0, le=180.0)
     output_format: str = PydField(default="9:16", pattern=r"^(9:16|1:1|16:9)$")

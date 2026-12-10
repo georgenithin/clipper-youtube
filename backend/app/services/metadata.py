@@ -25,25 +25,29 @@ def _fallback_metadata(
         base_hook = base_hook[:82].rsplit(" ", 1)[0] + "..."
     yt_title = (base_hook if len(base_hook) >= 14 else f"{video_title[:75]} (Highlight)")[:100]
 
-    # Extract simple topic words for hashtags
-    words = re.findall(r"[A-Za-z]{4,}", f"{video_title} {clip_text[:200]}")
+    # Extract video-specific topic keywords & proper nouns for hashtags (avoid generic filler)
+    title_tokens = re.findall(r"[A-Za-z0-9]{3,}", video_title)
+    clip_tokens = re.findall(r"[A-Za-z]{4,}", clip_text[:400])
     stop = {
         "this", "that", "with", "from", "have", "they", "what", "when", "where", "which",
         "about", "there", "their", "would", "could", "should", "really", "actually",
         "going", "think", "because", "people", "something", "just", "like", "know", "your",
+        "video", "watch", "official", "full", "clip", "part", "episode", "very", "more",
+        "into", "over", "then", "than", "them", "been", "were", "will", "here", "make",
     }
     tags: list[str] = []
-    for w in words:
+    # Prioritize specific words from the video title first, then the clip transcript
+    for w in title_tokens + clip_tokens:
         lw = w.lower()
-        if lw not in stop and f"#{lw}" not in tags:
+        if lw not in stop and not lw.isdigit() and f"#{lw}" not in tags:
             tags.append(f"#{lw}")
-        if len(tags) >= 6:
+        if len(tags) >= 8:
             break
     if not tags:
-        tags = ["#insights", "#highlights", "#clips"]
+        tags = ["#shortclip", "#videohighlight"]
 
-    yt_hashtags = ["#Shorts"] + tags[:3]
-    ig_hashtags = ["#reels", "#explore", "#shortform"] + tags[:5]
+    yt_hashtags = ["#Shorts"] + tags[:4]
+    ig_hashtags = tags[:7] + ["#reels"]
 
     on_screen_hook = " ".join((first_sentence or yt_title).split()[:7]).strip()
 
@@ -99,25 +103,32 @@ def generate_clip_metadata(
             )
             client = genai.Client(api_key=api_key, http_options=http_opts)
             prompt = (
-                "Generate short-form social media metadata for this video clip.\n"
-                f"Source Video: \"{video_title}\" by \"{channel}\"\n"
-                f"Clip Transcript:\n\"\"\"{clip_text[:2000]}\"\"\"\n\n"
+                "You are an expert YouTube Shorts & Instagram Reels copywriter.\n"
+                "Write HIGHLY SPECIFIC, grounded metadata for this exact video clip.\n"
+                f"Source Video Title: \"{video_title}\"\n"
+                f"Source Channel: \"{channel}\"\n"
+                f"Clip Transcript:\n\"\"\"{clip_text[:2400]}\"\"\"\n\n"
+                "STRICT RULES:\n"
+                "1. Reference the EXACT subject, game, product, person, character, location, or event from the source video title and clip transcript.\n"
+                "2. NEVER use vague/generic filler titles or descriptions like 'Wait till the end', 'Insane moment', 'You won't believe this', or 'Best highlight'.\n"
+                "3. Hashtags MUST be niche & video-specific (e.g. exact game/franchise, topic, creator, character, or concept). Do NOT use generic spam tags like #viral, #trending, #fyp, #explore, #clips, or #highlights (only #Shorts is required for YouTube).\n"
+                "4. Every description/caption must reflect what is actually said or happening in THIS clip.\n\n"
                 "Return ONLY valid JSON with this exact structure:\n"
                 "{\n"
                 '  "youtube_shorts": {\n'
-                '    "title": "max 100 chars, hook-driven, accurate, no clickbait lies",\n'
-                '    "description": "2-3 concise lines plus 3-5 hashtags including #Shorts",\n'
-                '    "hashtags": ["#Shorts", "#tag2", "#tag3"]\n'
+                '    "title": "max 100 chars, specific to this clip + source subject, hook-driven, accurate",\n'
+                '    "description": "2-3 concise lines describing this exact moment and context from the video, ending with 4-5 specific hashtags including #Shorts",\n'
+                '    "hashtags": ["#Shorts", "#SpecificTopic1", "#SpecificTopic2", "#SpecificTopic3", "#SpecificTopic4"]\n'
                 "  },\n"
                 '  "instagram_reels": {\n'
-                '    "caption": "hook line, short body, clear call to action",\n'
-                '    "hashtags": ["#tag1", "#tag2", "#tag3", "#tag4", "#tag5"]\n'
+                '    "caption": "specific hook line about this moment, 1-2 line context body, topic-relevant question/CTA for comments",\n'
+                '    "hashtags": ["#SpecificTag1", "#SpecificTag2", "#SpecificTag3", "#SpecificTag4", "#SpecificTag5", "#SpecificTag6"]\n'
                 "  },\n"
                 '  "tiktok": {\n'
-                '    "caption": "short punchy caption with 3-4 hashtags"\n'
+                '    "caption": "punchy video-specific caption with 3-4 niche hashtags"\n'
                 "  },\n"
-                '  "on_screen_hook": "3-7 punchy words to overlay at the start of the clip",\n'
-                '  "alternative_titles": ["alt 1", "alt 2", "alt 3"]\n'
+                '  "on_screen_hook": "3-7 punchy words directly about this clip\'s moment",\n'
+                '  "alternative_titles": ["specific alt 1", "specific alt 2", "specific alt 3"]\n'
                 "}\n"
             )
             resp = client.models.generate_content(

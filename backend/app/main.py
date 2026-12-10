@@ -454,17 +454,15 @@ async def relay_upload_chunk(
     tmp_path = video_dir / f"video_{max_h}p.tmp.mp4"
 
     data = await file.read()
+    write_offset = offset_bytes if offset_bytes is not None else chunk_index * (5 * 1024 * 1024)
     try:
-        if chunk_index == 0 and not offset_bytes:
+        if chunk_index == 0 and write_offset == 0:
             with tmp_path.open("wb") as out:
                 out.write(data)
-        elif offset_bytes is not None:
+        else:
             mode = "r+b" if tmp_path.exists() else "wb"
             with tmp_path.open(mode) as out:
-                out.seek(offset_bytes)
-                out.write(data)
-        else:
-            with tmp_path.open("ab") as out:
+                out.seek(write_offset)
                 out.write(data)
     except OSError as exc:
         raise HTTPException(status_code=507, detail=f"Failed to write chunk: {exc}") from exc
@@ -528,6 +526,26 @@ def relay_upload_complete(
             status_code=400,
             detail=f"Uploaded video size mismatch ({actual} vs expected {expected_bytes} bytes). Please retry.",
         )
+
+    # Verify the uploaded MP4 is readable (has a valid moov atom) before queuing processing
+    import subprocess
+    from app.services.checks import find_executable
+
+    ffprobe = find_executable("ffprobe")
+    if ffprobe:
+        probe = subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(tmp_path)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if probe.returncode != 0:
+            tmp_path.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded MP4 was incomplete/corrupted during transfer (moov atom missing). Please retry.",
+            )
+
     tmp_path.rename(final_path)
 
     info: dict[str, Any] = {}

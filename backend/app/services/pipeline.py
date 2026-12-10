@@ -153,20 +153,27 @@ def run_pipeline(
             clip_dir = job_out_dir / f"{clip_folder_name}_v{suffix}"
             suffix += 1
 
-        outputs = render_clip(
-            video_path=ingest.video_path,
-            clip_dir=clip_dir,
-            start_sec=sel.start,
-            end_sec=sel.end,
-            words=transcript.words,
-            src_w=ingest.width,
-            src_h=ingest.height,
-            output_format=opts.output_format,
-            crop_mode=opts.crop_mode,
-            caption_style=opts.caption_style,
-            captions_enabled=opts.captions_enabled,
-            denoise_audio=opts.denoise_audio,
-        )
+        try:
+            outputs = render_clip(
+                video_path=ingest.video_path,
+                clip_dir=clip_dir,
+                start_sec=sel.start,
+                end_sec=sel.end,
+                words=transcript.words,
+                src_w=ingest.width,
+                src_h=ingest.height,
+                output_format=opts.output_format,
+                crop_mode=opts.crop_mode,
+                caption_style=opts.caption_style,
+                captions_enabled=opts.captions_enabled,
+                denoise_audio=opts.denoise_audio,
+            )
+        except Exception as exc:
+            low = str(exc).lower()
+            if "moov atom not found" in low or "invalid data" in low:
+                ingest.video_path.unlink(missing_ok=True)
+                ingest.audio_wav_path.unlink(missing_ok=True)
+            raise
 
         meta_pct = 66.0 + (rank - 0.2) * clip_span
         if progress:

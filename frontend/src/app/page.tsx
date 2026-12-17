@@ -9,6 +9,7 @@ import {
   ClipboardPaste,
   Clock,
   Film,
+  HardDrive,
   Loader2,
   Play,
   SlidersHorizontal,
@@ -16,8 +17,18 @@ import {
   Trash2,
   Youtube,
 } from "lucide-react";
-import { createJob, createUploadJob, deleteJob, formatDuration, getSettings, listJobs } from "@/lib/api";
-import type { Job, JobOptions } from "@/lib/types";
+import {
+  createJob,
+  createMovieSplitJob,
+  createUploadJob,
+  deleteJob,
+  formatBytes,
+  formatDuration,
+  getSettings,
+  getStorageVolumes,
+  listJobs,
+} from "@/lib/api";
+import type { ExternalVolume, Job, JobOptions, VolumeVideoFile } from "@/lib/types";
 import { useToast } from "@/components/ToastProvider";
 
 const DEFAULT_OPTIONS: JobOptions = {
@@ -38,9 +49,20 @@ export default function HomePage() {
   const { toast } = useToast();
 
   const [url, setUrl] = useState("");
-  const [mode, setMode] = useState<"link" | "file">("link");
+  const [mode, setMode] = useState<"link" | "file" | "movie">("link");
   const [file, setFile] = useState<File | null>(null);
   const [uploadPct, setUploadPct] = useState(0);
+
+  // Movie / Series SSD Splitter state
+  const [volumes, setVolumes] = useState<ExternalVolume[]>([]);
+  const [ssdVideos, setSsdVideos] = useState<VolumeVideoFile[]>([]);
+  const [selectedVolume, setSelectedVolume] = useState("");
+  const [movieSourceType, setMovieSourceType] = useState<"local_path" | "youtube">("local_path");
+  const [movieSource, setMovieSource] = useState("");
+  const [movieTitle, setMovieTitle] = useState("");
+  const [partDurationSec, setPartDurationSec] = useState(120);
+  const [movieCropMode, setMovieCropMode] = useState<"black_fit" | "blur_fit" | "center">("black_fit");
+  const [addPartBadge, setAddPartBadge] = useState(true);
   const [options, setOptions] = useState<JobOptions>(DEFAULT_OPTIONS);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -69,6 +91,23 @@ export default function HomePage() {
     };
   }, []);
 
+  useEffect(() => {
+    if (mode !== "movie") return;
+    getStorageVolumes(selectedVolume || undefined)
+      .then((res) => {
+        setVolumes(res.volumes);
+        setSsdVideos(res.videos);
+        if (!selectedVolume && res.volumes.length > 0) {
+          const first = res.volumes[0].path;
+          setSelectedVolume(first);
+          getStorageVolumes(first)
+            .then((r2) => setSsdVideos(r2.videos))
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, [mode, selectedVolume]);
+
   const handlePaste = async () => {
     try {
       const text = await navigator.clipboard.readText();
@@ -83,6 +122,41 @@ export default function HomePage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode === "movie") {
+      if (!selectedVolume) {
+        toast("Connect an external SSD (or enter an output folder) first", "error");
+        return;
+      }
+      if (!movieSource.trim()) {
+        toast(
+          movieSourceType === "local_path"
+            ? "Pick a movie file from your SSD or enter its file path"
+            : "Enter a YouTube URL",
+          "error"
+        );
+        return;
+      }
+      setSubmitting(true);
+      try {
+        const job = await createMovieSplitJob({
+          source_type: movieSourceType,
+          source: movieSource.trim(),
+          output_dir: selectedVolume,
+          title: movieTitle.trim(),
+          part_duration_sec: partDurationSec,
+          output_format: options.output_format,
+          crop_mode: movieCropMode,
+          add_part_badge: addPartBadge,
+          quality: options.quality,
+        });
+        toast(`Movie split queued! Parts will save directly to ${selectedVolume}`, "success");
+        router.push(`/jobs/${job.id}`);
+      } catch (err) {
+        toast(err instanceof Error ? err.message : "Could not start movie split", "error");
+        setSubmitting(false);
+      }
+      return;
+    }
     if (mode === "file") {
       if (!file) {
         toast("Choose a video file first", "error");
@@ -158,11 +232,12 @@ export default function HomePage() {
         </div>
 
         <form onSubmit={handleSubmit} className="mx-auto mt-8 max-w-3xl space-y-4">
-          <div className="inline-flex rounded-lg border border-white/10 bg-[#090a0f] p-0.5 text-xs" role="tablist">
+          <div className="inline-flex flex-wrap rounded-lg border border-white/10 bg-[#090a0f] p-0.5 text-xs" role="tablist">
             {(
               [
                 ["link", "YouTube link"],
                 ["file", "Upload video file"],
+                ["movie", "Movie / Series (SSD)"],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -179,6 +254,183 @@ export default function HomePage() {
               </button>
             ))}
           </div>
+
+          {mode === "movie" ? (
+            <div className="rounded-2xl border border-amber-400/25 bg-[#0b0d14] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
+                  <HardDrive className="h-4 w-4" />
+                  <span>Full Movie / Series Splitter → Saves directly to External SSD</span>
+                </div>
+                <span className="text-[11px] text-slate-400">
+                  Splits 150–200+ min videos into equal 1–2.5 min parts (no Mac internal disk used)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="ssd-select" className="block text-xs font-medium text-slate-300">
+                    Save Parts To (External SSD)
+                  </label>
+                  {volumes.length > 0 ? (
+                    <select
+                      id="ssd-select"
+                      value={selectedVolume}
+                      onChange={(e) => setSelectedVolume(e.target.value)}
+                      className="w-full rounded-lg border border-white/10 bg-[#121520] px-3 py-2 text-xs text-white"
+                    >
+                      {volumes.map((v) => (
+                        <option key={v.path} value={v.path}>
+                          {v.name} ({formatBytes(v.free_bytes)} free{v.writable ? "" : " — Read-Only"})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="ssd-select"
+                      type="text"
+                      value={selectedVolume}
+                      onChange={(e) => setSelectedVolume(e.target.value)}
+                      placeholder="/Volumes/GamesSSD (connect SSD & run local backend)"
+                      className="w-full rounded-lg border border-white/10 bg-[#121520] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                    />
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="movie-title" className="block text-xs font-medium text-slate-300">
+                    Movie / Series Title (used for Part 1, Part 2 titles)
+                  </label>
+                  <input
+                    id="movie-title"
+                    type="text"
+                    value={movieTitle}
+                    onChange={(e) => setMovieTitle(e.target.value)}
+                    placeholder="e.g. Interstellar Full Story"
+                    className="w-full rounded-lg border border-white/10 bg-[#121520] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center gap-3 text-xs">
+                  <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="movieSrcType"
+                      checked={movieSourceType === "local_path"}
+                      onChange={() => setMovieSourceType("local_path")}
+                    />
+                    <span>Pick file on SSD / Mac</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="movieSrcType"
+                      checked={movieSourceType === "youtube"}
+                      onChange={() => setMovieSourceType("youtube")}
+                    />
+                    <span>Download YouTube video directly to SSD</span>
+                  </label>
+                </div>
+
+                {movieSourceType === "local_path" && ssdVideos.length > 0 && (
+                  <select
+                    value={ssdVideos.some((v) => v.path === movieSource) ? movieSource : ""}
+                    onChange={(e) => {
+                      if (e.target.value) setMovieSource(e.target.value);
+                    }}
+                    aria-label="Pick a video file found on your external SSD"
+                    className="w-full rounded-lg border border-white/10 bg-[#121520] px-3 py-2 text-xs text-slate-200"
+                  >
+                    <option value="">— Quick pick video found on SSD ({ssdVideos.length}) —</option>
+                    {ssdVideos.map((v) => (
+                      <option key={v.path} value={v.path}>
+                        {v.relative_path} ({formatBytes(v.size_bytes)})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <input
+                  type="text"
+                  value={movieSource}
+                  onChange={(e) => setMovieSource(e.target.value)}
+                  placeholder={
+                    movieSourceType === "local_path"
+                      ? "/Volumes/GamesSSD/my_movie.mp4"
+                      : "https://www.youtube.com/watch?v=..."
+                  }
+                  aria-label="Movie source path or YouTube URL"
+                  className="w-full rounded-lg border border-white/10 bg-[#121520] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                <div className="space-y-1.5">
+                  <label htmlFor="part-len" className="block text-xs font-medium text-slate-300">
+                    Each Part Length: {(partDurationSec / 60).toFixed(1)} min ({partDurationSec}s)
+                  </label>
+                  <input
+                    id="part-len"
+                    type="range"
+                    min={60}
+                    max={150}
+                    step={10}
+                    value={partDurationSec}
+                    onChange={(e) => setPartDurationSec(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="movie-crop" className="block text-xs font-medium text-slate-300">
+                    Movie Framing (9:16)
+                  </label>
+                  <select
+                    id="movie-crop"
+                    value={movieCropMode}
+                    onChange={(e) => setMovieCropMode(e.target.value as "black_fit" | "blur_fit" | "center")}
+                    className="w-full rounded-lg border border-white/10 bg-[#121520] px-3 py-2 text-xs text-white"
+                  >
+                    <option value="black_fit">Black Background Fit (clean &amp; fastest)</option>
+                    <option value="blur_fit">Blurred Background Fit</option>
+                    <option value="center">Center Crop-to-Fill</option>
+                  </select>
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs text-slate-200 pb-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={addPartBadge}
+                    onChange={(e) => setAddPartBadge(e.target.checked)}
+                    className="h-4 w-4 rounded"
+                  />
+                  <span>Add &quot;PART 1 / N&quot; top badge</span>
+                </label>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-indigo-500 px-6 py-2.5 text-sm font-semibold text-white hover:from-amber-400 hover:to-indigo-400 disabled:opacity-50 shadow-lg cursor-pointer"
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Starting Split...
+                    </>
+                  ) : (
+                    <>
+                      <HardDrive className="h-4 w-4" />
+                      Split Movie to SSD
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="flex flex-col sm:flex-row gap-2.5 rounded-2xl border border-white/12 bg-[#090a0f] p-2 shadow-inner focus-within:border-indigo-400/70 transition-colors">
             {mode === "file" ? (
               <div className="flex flex-1 items-center gap-2.5 px-2.5">
@@ -231,6 +483,7 @@ export default function HomePage() {
               )}
             </button>
           </div>
+          )}
 
           {/* Options Drawer Toggle */}
           <div className="flex items-center justify-between px-1">

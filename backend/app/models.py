@@ -74,7 +74,7 @@ class JobOptionsIn(BaseModel):
     min_clip_sec: float = PydField(default=20.0, ge=5.0, le=120.0)
     max_clip_sec: float = PydField(default=60.0, ge=10.0, le=180.0)
     output_format: str = PydField(default="9:16", pattern=r"^(9:16|1:1|16:9)$")
-    crop_mode: str = PydField(default="center", pattern=r"^(center|smart|blur_fit)$")
+    crop_mode: str = PydField(default="center", pattern=r"^(center|smart|blur_fit|black_fit)$")
     caption_style: str = PydField(default="bold_yellow", pattern=r"^(bold_yellow|clean|minimal)$")
     captions_enabled: bool = True
     quality: str = PydField(default="1080p", pattern=r"^(720p|1080p)$")
@@ -94,7 +94,7 @@ class ZipRequest(BaseModel):
 
 class RerenderRequest(BaseModel):
     output_format: Optional[str] = PydField(default=None, pattern=r"^(9:16|1:1|16:9)$")
-    crop_mode: Optional[str] = PydField(default=None, pattern=r"^(center|smart|blur_fit)$")
+    crop_mode: Optional[str] = PydField(default=None, pattern=r"^(center|smart|blur_fit|black_fit)$")
     caption_style: Optional[str] = PydField(default=None, pattern=r"^(bold_yellow|clean|minimal)$")
     captions_enabled: Optional[bool] = None
     start_sec: Optional[float] = PydField(default=None, ge=0.0)
@@ -140,3 +140,15 @@ class ApplyClipAudioRequest(BaseModel):
     music_volume: float = PydField(default=0.22, ge=0.05, le=1.5)
     start_offset_sec: float = PydField(default=0.0, ge=0.0)
     mute_original: bool = False
+
+
+class CreateMovieSplitJobRequest(BaseModel):
+    source_type: str = PydField(default="local_path", pattern=r"^(local_path|youtube)$")
+    source: str
+    output_dir: str
+    title: str = ""
+    part_duration_sec: float = PydField(default=120.0, ge=30.0, le=180.0)
+    output_format: str = PydField(default="9:16", pattern=r"^(9:16|1:1|16:9)$")
+    crop_mode: str = PydField(default="black_fit", pattern=r"^(black_fit|blur_fit|center)$")
+    add_part_badge: bool = True
+    quality: str = PydField(default="720p", pattern=r"^(720p|1080p)$")

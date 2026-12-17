@@ -17,6 +17,7 @@ from sqlmodel import select
 from app.config import DOWNLOADS_DIR, is_relay_download_mode
 from app.db import get_app_settings, get_session
 from app.models import Clip, Job, utcnow
+from app.services.movie_splitter import run_movie_split
 from app.services.pipeline import PipelineOptions, run_pipeline
 from app.services.storage import (
     is_auto_clean_enabled,
@@ -200,6 +201,71 @@ class JobWorker:
             )
 
         try:
+            # --- Dedicated Movie / Series Sequential Splitter Mode (saves directly to chosen SSD) ---
+            if raw_opts.get("mode") == "movie_split":
+                split_res = run_movie_split(
+                    job_id=job_id,
+                    source_type=str(raw_opts.get("source_type", "local_path")),
+                    source=str(raw_opts.get("source") or url),
+                    output_root=str(raw_opts.get("output_dir", "")),
+                    part_duration_sec=float(raw_opts.get("part_duration_sec", 120.0)),
+                    output_format=str(raw_opts.get("output_format", "9:16")),
+                    crop_mode=str(raw_opts.get("crop_mode", "blur_fit")),
+                    title=str(raw_opts.get("title", "")),
+                    add_part_badge=bool(raw_opts.get("add_part_badge", True)),
+                    quality=str(raw_opts.get("quality", "720p")),
+                    progress=on_progress,
+                )
+                with get_session() as session:
+                    job = session.get(Job, job_id)
+                    if not job:
+                        return
+                    job.video_title = split_res.title
+                    job.channel = f"Saved on {split_res.output_base_dir.parents[1].name}"
+                    job.duration = split_res.duration
+                    job.status = "completed"
+                    job.stage = "completed"
+                    job.progress = 100.0
+                    job.status_message = f"Saved {len(split_res.parts)} parts to {split_res.output_base_dir}"
+                    job.updated_at = utcnow()
+                    session.add(job)
+
+                    for part in split_res.parts:
+                        clip_row = Clip(
+                            id=f"clip_{uuid.uuid4().hex[:10]}",
+                            job_id=job_id,
+                            rank=part.part_number,
+                            start_sec=part.start_sec,
+                            end_sec=part.end_sec,
+                            duration_sec=round(part.end_sec - part.start_sec, 2),
+                            final_score=100.0,
+                            speech_pace=100.0,
+                            hook_score=100.0,
+                            llm_reason=f"Sequential Part {part.part_number} of {part.total_parts}",
+                            hook_quality="strong",
+                            standalone=True,
+                            output_format=str(raw_opts.get("output_format", "9:16")),
+                            crop_mode=str(raw_opts.get("crop_mode", "blur_fit")),
+                            caption_style="minimal",
+                            captions_enabled=False,
+                            clip_dir=str(part.clip_dir),
+                            metadata_json=json.dumps(part.metadata, ensure_ascii=False),
+                        )
+                        session.add(clip_row)
+                    session.commit()
+
+                self._publish(
+                    job_id,
+                    {
+                        "type": "completed",
+                        "status": "completed",
+                        "stage": "completed",
+                        "progress": 100.0,
+                        "message": f"Saved {len(split_res.parts)} parts to {split_res.output_base_dir}",
+                    },
+                )
+                return
+
             result = run_pipeline(job_id=job_id, url=url, options=opts, progress=on_progress)
 
             # Optional: offload rendered clips to Supabase Storage and clean local heavy files

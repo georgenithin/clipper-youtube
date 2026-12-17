@@ -3,7 +3,7 @@ export interface JobOptions {
   min_clip_sec: number;
   max_clip_sec: number;
   output_format: "9:16" | "1:1" | "16:9";
-  crop_mode: "center" | "smart" | "blur_fit";
+  crop_mode: "center" | "smart" | "blur_fit" | "black_fit";
   caption_style: "bold_yellow" | "clean" | "minimal";
   captions_enabled: boolean;
   quality: "720p" | "1080p";
@@ -69,7 +69,7 @@ export interface Clip {
   standalone: boolean;
   transcript_text: string;
   output_format: "9:16" | "1:1" | "16:9";
-  crop_mode: "center" | "smart" | "blur_fit";
+  crop_mode: "center" | "smart" | "blur_fit" | "black_fit";
   caption_style: "bold_yellow" | "clean" | "minimal";
   captions_enabled: boolean;
   denoise_audio: boolean;
@@ -177,5 +177,20 @@ export interface AudioTrack {
   name: string;
   filename: string;
   duration_sec: number;
+  size_bytes: number;
+}
+
+export interface ExternalVolume {
+  name: string;
+  path: string;
+  total_bytes: number;
+  free_bytes: number;
+  writable: boolean;
+}
+
+export interface VolumeVideoFile {
+  name: string;
+  path: string;
+  relative_path: string;
   size_bytes: number;
 }

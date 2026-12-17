@@ -381,18 +381,39 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
             <h2 className="text-lg font-semibold text-white">
               Generated Clips ({clips.length})
             </h2>
-            <button
-              type="button"
-              onClick={toggleSelectAll}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 hover:text-white"
-            >
-              {allSelected ? (
-                <CheckSquare className="h-4 w-4 text-indigo-400" />
-              ) : (
-                <Square className="h-4 w-4 text-slate-500" />
+            <div className="flex items-center gap-3">
+              {clips.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const unposted = clips
+                      .filter((c) => !c.metadata.published?.youtube_url && !c.metadata.published?.instagram_url)
+                      .slice(0, 5);
+                    if (unposted.length === 0) {
+                      toast("All parts have already been posted!", "info");
+                      return;
+                    }
+                    setSelectedIds(new Set(unposted.map((c) => c.id)));
+                    toast(`Selected next ${unposted.length} unposted parts (Part #${unposted[0].rank}–#${unposted[unposted.length - 1].rank})`, "info");
+                  }}
+                  className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
+                >
+                  Select Next 5 Unposted
+                </button>
               )}
-              {allSelected ? "Deselect All" : "Select All"}
-            </button>
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 hover:text-white"
+              >
+                {allSelected ? (
+                  <CheckSquare className="h-4 w-4 text-indigo-400" />
+                ) : (
+                  <Square className="h-4 w-4 text-slate-500" />
+                )}
+                {allSelected ? "Deselect All" : "Select All"}
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">

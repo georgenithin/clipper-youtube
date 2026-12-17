@@ -26,7 +26,7 @@ export function TrimRerenderModal({
   const [startSec, setStartSec] = useState(0);
   const [endSec, setEndSec] = useState(30);
   const [outputFormat, setOutputFormat] = useState<"9:16" | "1:1" | "16:9">("9:16");
-  const [cropMode, setCropMode] = useState<"center" | "smart" | "blur_fit">("center");
+  const [cropMode, setCropMode] = useState<"center" | "smart" | "blur_fit" | "black_fit">("center");
   const [captionStyle, setCaptionStyle] = useState<"bold_yellow" | "clean" | "minimal">("bold_yellow");
   const [captionsEnabled, setCaptionsEnabled] = useState(true);
   const [denoiseAudio, setDenoiseAudio] = useState(false);
@@ -223,11 +223,12 @@ export function TrimRerenderModal({
             <select
               id="rr-crop"
               value={cropMode}
-              onChange={(e) => setCropMode(e.target.value as "center" | "smart" | "blur_fit")}
+              onChange={(e) => setCropMode(e.target.value as "center" | "smart" | "blur_fit" | "black_fit")}
               className="w-full rounded-lg border border-white/10 bg-[#0d0f16] px-3 py-2 text-sm text-white focus:border-indigo-400 focus:outline-none"
             >
               <option value="center">Center Crop-to-Fill</option>
               <option value="smart">Smart Face-Aware Crop</option>
+              <option value="black_fit">Black Background Fit</option>
               <option value="blur_fit">Blurred Background Fit</option>
             </select>
           </div>

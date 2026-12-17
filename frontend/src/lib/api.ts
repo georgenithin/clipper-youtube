@@ -2,11 +2,13 @@ import type {
   AudioTrack,
   Clip,
   ClipMetadata,
+  ExternalVolume,
   Job,
   JobOptions,
   PublishClipResult,
   PublishStatus,
   SettingsResponse,
+  VolumeVideoFile,
 } from "./types";
 
 export const API_BASE =
@@ -145,7 +147,7 @@ export function rerenderClip(
   clipId: string,
   payload: {
     output_format?: "9:16" | "1:1" | "16:9";
-    crop_mode?: "center" | "smart" | "blur_fit";
+    crop_mode?: "center" | "smart" | "blur_fit" | "black_fit";
     caption_style?: "bold_yellow" | "clean" | "minimal";
     captions_enabled?: boolean;
     start_sec?: number;
@@ -274,6 +276,30 @@ export function applyClipAudio(
   }
 ): Promise<Clip> {
   return apiFetch<Clip>(`/api/clips/${encodeURIComponent(clipId)}/audio`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getStorageVolumes(
+  scanPath?: string
+): Promise<{ volumes: ExternalVolume[]; videos: VolumeVideoFile[] }> {
+  const qs = scanPath ? `?scan_path=${encodeURIComponent(scanPath)}` : "";
+  return apiFetch(`/api/storage/volumes${qs}`);
+}
+
+export function createMovieSplitJob(payload: {
+  source_type: "local_path" | "youtube";
+  source: string;
+  output_dir: string;
+  title?: string;
+  part_duration_sec: number;
+  output_format: "9:16" | "1:1" | "16:9";
+  crop_mode: "black_fit" | "blur_fit" | "center";
+  add_part_badge: boolean;
+  quality: "720p" | "1080p";
+}): Promise<Job> {
+  return apiFetch<Job>("/api/jobs/movie", {
     method: "POST",
     body: JSON.stringify(payload),
   });

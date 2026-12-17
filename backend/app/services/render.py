@@ -57,11 +57,19 @@ def _build_video_filter(
 
     if output_format == "1:1":
         target_w, target_h = 1080, 1080
+        if crop_mode == "black_fit":
+            vf = (
+                f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
+                f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black{sub_suffix}"
+            )
+            return vf, False
         if crop_mode == "blur_fit":
+            # Even dimensions (136x136) required for yuv420p chroma planes
             fc = (
-                f"[0:v]scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
-                f"crop={target_w}:{target_h},boxblur=24:4[bg];"
-                f"[0:v]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease[fg];"
+                f"[0:v]split=2[bg_in][fg_in];"
+                f"[bg_in]scale=136:136:force_original_aspect_ratio=increase:flags=fast_bilinear,"
+                f"crop=136:136,boxblur=4:2,scale={target_w}:{target_h}:flags=fast_bilinear[bg];"
+                f"[fg_in]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease[fg];"
                 f"[bg][fg]overlay=(W-w)/2:(H-h)/2"
                 f"{sub_suffix}[vout]"
             )
@@ -71,11 +79,18 @@ def _build_video_filter(
 
     # Default: 9:16 vertical (1080x1920)
     target_w, target_h = 1080, 1920
+    if crop_mode == "black_fit":
+        vf = (
+            f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
+            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black{sub_suffix}"
+        )
+        return vf, False
     if crop_mode == "blur_fit":
         fc = (
-            f"[0:v]scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
-            f"crop={target_w}:{target_h},boxblur=28:5[bg];"
-            f"[0:v]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease[fg];"
+            f"[0:v]split=2[bg_in][fg_in];"
+            f"[bg_in]scale=136:240:force_original_aspect_ratio=increase:flags=fast_bilinear,"
+            f"crop=136:240,boxblur=4:2,scale={target_w}:{target_h}:flags=fast_bilinear[bg];"
+            f"[fg_in]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease[fg];"
             f"[bg][fg]overlay=(W-w)/2:(H-h)/2"
             f"{sub_suffix}[vout]"
         )

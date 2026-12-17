@@ -48,6 +48,7 @@ from app.models import (
     CleanupRequest,
     Clip,
     CreateJobRequest,
+    CreateMovieSplitJobRequest,
     InstagramConfigRequest,
     Job,
     PublishClipsRequest,
@@ -60,6 +61,7 @@ from app.models import (
 from app.services.checks import check_dependencies
 from app.services.ingest import IngestError, extract_video_id
 from app.services.metadata import save_metadata_files
+from app.services.movie_splitter import clean_local_path, list_external_volumes, list_videos_in_path
 from app.services.publish import (
     PublishError,
     build_youtube_auth_url,
@@ -308,6 +310,72 @@ async def create_upload_job(
         session.commit()
         session.refresh(job)
         data = serialize_job(job, clips=[])
+    worker.enqueue(job_id)
+    return data
+
+
+@app.get("/api/storage/volumes")
+def get_storage_volumes(scan_path: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    """List mounted external SSDs (/Volumes/...) and optionally scan video files on one."""
+    vols = list_external_volumes()
+    videos = list_videos_in_path(scan_path) if scan_path else []
+    return {"volumes": vols, "videos": videos}
+
+
+@app.post("/api/jobs/movie")
+def create_movie_split_job(req: CreateMovieSplitJobRequest) -> dict[str, Any]:
+    """Create a sequential Movie/Series split job that saves all parts directly to the selected SSD."""
+    out_path = clean_local_path(req.output_dir)
+    if not out_path.exists() or not os.access(out_path, os.W_OK):
+        raise HTTPException(status_code=400, detail=f"Selected SSD / output folder is not writable: {out_path}")
+
+    if req.source_type == "local_path":
+        src = clean_local_path(req.source)
+        if not src.exists() or not src.is_file():
+            raise HTTPException(status_code=400, detail=f"Video file not found: {src}")
+        display_title = req.title.strip() or src.stem
+        vid_id = f"mov_{uuid.uuid4().hex[:10]}"
+        clean_source = str(src)
+    else:
+        try:
+            vid_id = extract_video_id(req.source)
+        except IngestError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        display_title = req.title.strip() or req.source.strip()
+        clean_source = req.source.strip()
+
+    job_id = f"job_{uuid.uuid4().hex[:10]}"
+    opts_dict = {
+        "mode": "movie_split",
+        "source_type": req.source_type,
+        "source": clean_source,
+        "output_dir": str(out_path),
+        "title": display_title,
+        "part_duration_sec": req.part_duration_sec,
+        "output_format": req.output_format,
+        "crop_mode": req.crop_mode,
+        "add_part_badge": req.add_part_badge,
+        "quality": req.quality,
+    }
+    job = Job(
+        id=job_id,
+        url=req.source.strip(),
+        video_id=vid_id,
+        video_title=display_title,
+        channel=f"SSD: {out_path.name}",
+        status="queued",
+        stage="queued",
+        progress=0.0,
+        status_message=f"Queued movie split -> {out_path}",
+        options_json=json.dumps(opts_dict),
+        logs_json="[]",
+    )
+    with get_session() as session:
+        session.add(job)
+        session.commit()
+        session.refresh(job)
+        data = serialize_job(job, clips=[])
+
     worker.enqueue(job_id)
     return data
 
@@ -786,7 +854,9 @@ def download_clip(
         rank = clip.rank
 
     fname, media_type, ext = DOWNLOAD_MAP[type]
-    file_path = clip_dir / fname
+    custom_files = meta.get("_files") if isinstance(meta.get("_files"), dict) else {}
+    rel_fname = str(custom_files.get(type) or fname)
+    file_path = clip_dir / rel_fname
 
     title = (meta.get("youtube_shorts") or {}).get("title") or f"clip_{rank:02d}"
     safe = sanitize_filename(f"clip_{rank:02d}_{title}", max_len=64)
@@ -852,14 +922,16 @@ def download_job_zip(job_id: str, req: ZipRequest):
     for clip in clips:
         cdir = Path(clip.clip_dir)
         meta = json.loads(clip.metadata_json or "{}")
+        custom_files = meta.get("_files") if isinstance(meta.get("_files"), dict) else {}
         title = (meta.get("youtube_shorts") or {}).get("title") or f"clip_{clip.rank:02d}"
         folder = sanitize_filename(f"clip_{clip.rank:02d}_{title}", max_len=56)
-        for fname in ("clip.mp4", "captions.srt", "thumbnail.jpg", "metadata.txt"):
-            fpath = cdir / fname
+        for key, default_fname in (("mp4", "clip.mp4"), ("srt", "captions.srt"), ("thumb", "thumbnail.jpg"), ("meta", "metadata.txt")):
+            rel_fname = str(custom_files.get(key) or default_fname)
+            fpath = cdir / rel_fname
             if fpath.exists():
-                entries.append((fpath, None, f"{folder}/{fname}"))
+                entries.append((fpath, None, f"{folder}/{Path(rel_fname).name}"))
             elif use_cloud:
-                entries.append((None, f"{job_id}/{cdir.name}/{fname}", f"{folder}/{fname}"))
+                entries.append((None, f"{job_id}/{cdir.name}/{default_fname}", f"{folder}/{default_fname}"))
 
     if not entries:
         raise HTTPException(status_code=404, detail="No clip files found for ZIP export.")

@@ -303,7 +303,9 @@ def publish_to_youtube_shorts(
 ) -> dict[str, Any]:
     """Upload a clip as a YouTube Short using YouTube Data API v3 resumable upload."""
     access_token = _refresh_youtube_access_token(session, account_id=account_id)
-    fname = "clip_nocaptions.mp4" if use_nocaptions else "clip.mp4"
+    custom_files = metadata.get("_files") if isinstance(metadata.get("_files"), dict) else {}
+    asset_key = "mp4_nocaptions" if use_nocaptions else "mp4"
+    fname = str(custom_files.get(asset_key) or ("clip_nocaptions.mp4" if use_nocaptions else "clip.mp4"))
     video_path, is_temp = _ensure_local_video(job_id, clip_dir, fname)
 
     yt = metadata.get("youtube_shorts") or {}

@@ -17,7 +17,7 @@ from sqlmodel import Session
 
 from app.config import PROJECT_ROOT
 from app.models import AppSetting
-from app.services.storage import create_signed_url, is_supabase_enabled, iter_object_chunks
+from app.services.storage import create_signed_url, is_supabase_enabled, iter_object_chunks, upload_file
 
 logger = logging.getLogger(__name__)
 
@@ -399,18 +399,26 @@ def publish_to_instagram_reels(
             "Instagram is not connected. Add your Instagram User ID and Access Token in Settings."
         )
 
-    fname = "clip_nocaptions.mp4" if use_nocaptions else "clip.mp4"
+    custom_files = metadata.get("_files") if isinstance(metadata.get("_files"), dict) else {}
+    asset_key = "mp4_nocaptions" if use_nocaptions else "mp4"
+    fname = str(custom_files.get(asset_key) or ("clip_nocaptions.mp4" if use_nocaptions else "clip.mp4"))
     dl_type = "mp4_nocaptions" if use_nocaptions else "mp4"
 
     # Instagram requires a publicly reachable HTTPS MP4 URL
     video_url: Optional[str] = None
+    local_file = clip_dir / fname
     if is_supabase_enabled():
-        video_url = create_signed_url(f"{job_id}/{clip_dir.name}/{fname}", expires_in=3600)
-    if not video_url and public_api_base:
+        obj_path = f"{job_id}/{clip_dir.name}/{Path(fname).name}"
+        video_url = create_signed_url(obj_path, expires_in=3600)
+        # For local SSD movie parts not yet in Supabase, upload this single clip so Meta can fetch it
+        if not video_url and local_file.exists():
+            if upload_file(local_file, obj_path):
+                video_url = create_signed_url(obj_path, expires_in=3600)
+    if not video_url and public_api_base and public_api_base.startswith("https://"):
         video_url = f"{public_api_base.rstrip('/')}/api/clips/{clip_id}/download?type={dl_type}&inline=true"
     if not video_url:
         raise PublishError(
-            "Instagram requires a public HTTPS video URL (Supabase Storage or public backend URL)."
+            "Instagram requires a public HTTPS video URL. Ensure Supabase Storage is configured in .env."
         )
 
     ig = metadata.get("instagram_reels") or {}
